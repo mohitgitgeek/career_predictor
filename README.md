@@ -1,2 +1,33 @@
-# career_predictor
-A career predictor for candidates that I developed during "Hack the Cosmos" , a hackathon by CSI SRM-KTR.
+# Career Predictor
+Originally developed during Hack the Cosmos, CSI SRM-KTR.
+
+## Local setup (Python 3.12)
+On Windows PowerShell, without changing script execution policy:
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements.txt pytest==8.4.2
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe app.py
+```
+Open http://127.0.0.1:5000. Flask debug mode is disabled. GitHub Pages is a landing page only; it cannot enforce payment access.
+
+## Private configuration and Razorpay test checkout
+Copy .env.example to .env in the repository root. Generate a persistent session secret with:
+```powershell
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32))"
+```
+Paste it into SECRET_KEY in your local .env, and fill RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET with your own test credentials. The app loads the file automatically; existing environment variables take precedence. Never commit .env, keys, database files or credentials. Verify with git check-ignore -v .env. In production use a hosting provider's private environment variables or secret manager, HTTPS and COOKIE_SECURE=1. The app requires a persistent secret of at least 32 characters for checkout or secure cookies. It accepts test keys only, with INR 99 (9900 paise) fixed server-side. Both Razorpay credentials must be provided together. The public key ID, order ID and verification payload are necessarily sent to checkout; the API secret and Flask signing secret never belong in the browser. Do not log or publish session or verification payloads.
+
+The server creates orders, verifies HMAC against the stored order, checks amount/currency/capture directly with Razorpay and stores report-level entitlement in SQLite. No card details are handled by the application. Reports belong to the browser session. PAYMENT_DB may point to a private database path. Unpaid reports expire after seven days; paid reports have no automatic retention policy yet.
+
+## Public exposure
+The legacy browser predictor and exported model JSON have been removed from this branch's Pages artifacts. The repository is public; previously published code, dataset, model data and commit history remain accessible. Removing files from a new commit does not erase prior publication. If actual secrets were ever committed, revoke and rotate them immediately and separately arrange history remediation. Proprietary model source/data should be kept in a private repository or private backend storage. Do not treat a public source repository as a secret store.
+
+## Limitations / production checklist
+- 105 records, 104 careers, 103 singleton classes. Tree leaf frequencies are not calibrated probabilities. Collect representative consented data before model validation or retraining. Company rules are illustrative.
+- System design and disciplines are accepted but not used by existing scoring rules. Scaling is retained to avoid unvalidated model changes.
+- Implement durable identity, payment webhooks/reconciliation, refunds, entitlement recovery, concurrent order idempotency, rate limiting, HTTPS, secure secret and database storage, privacy/retention controls and monitoring before production. Do not accept live payments.
+- The prior model/payment unit tests passed; Flask route tests and actual Razorpay checkout remain unverified locally. CI is configured to install dependencies and run route tests.
+
+## Frontend
+The responsive public landing page has no assessment or payment form. Use the local Flask application to access the five-step wizard, free report and optional test checkout. The wizard supports per-step validation and no-JavaScript form submission. Checkout loads the provider script only on demand, retries verification in memory without initiating a second payment, and never stores payment payloads in browser storage. Paid reports can be printed. Hosting the application publicly requires a separate HTTPS backend; no hosted URL is configured yet.

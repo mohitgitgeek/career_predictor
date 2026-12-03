@@ -504,7 +504,8 @@ class CareerPredictor:
         # 1. ML prediction
         features_scaled = self.scaler.transform([features])
         proba = self.model.predict_proba(features_scaled)[0]
-        top_idx = np.argsort(proba)[-5:][::-1]
+        top_idx = np.argsort(-proba, kind="stable")[:5]
+        top_idx = top_idx[proba[top_idx] > 0]
         careers = self.model.classes_[top_idx]
         probabilities = proba[top_idx]
 

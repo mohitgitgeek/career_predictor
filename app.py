@@ -1,79 +1,77 @@
-from flask import Flask, render_template, request
+import json, os, secrets, hmac
+from dotenv import load_dotenv
+from pathlib import Path
+from flask import Flask, render_template, request, session, redirect, url_for, abort, jsonify
 from model import CareerPredictor
+from validators import validate_form
+from payments import Payments, PaymentError, AMOUNT, CURRENCY
 
-app = Flask(__name__)
-predictor = CareerPredictor()
+def create_app(config=None):
+    load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
+    app = Flask(__name__, instance_relative_config=True)
+    app.config.update(SECRET_KEY=os.environ.get('SECRET_KEY'), MAX_CONTENT_LENGTH=16384, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_SECURE=os.environ.get('COOKIE_SECURE')=='1', PAYMENT_DB=os.environ.get('PAYMENT_DB') or os.path.join(app.instance_path,'payments.sqlite3'), RAZORPAY_KEY_ID=os.environ.get('RAZORPAY_KEY_ID',''), RAZORPAY_KEY_SECRET=os.environ.get('RAZORPAY_KEY_SECRET',''))
+    if config: app.config.update(config)
+    key, secret = app.config['RAZORPAY_KEY_ID'], app.config['RAZORPAY_KEY_SECRET']
+    if bool(key) != bool(secret):
+        raise ValueError('Configure both Razorpay credentials or neither.')
+    if key or app.config['SESSION_COOKIE_SECURE']:
+        if not isinstance(app.config['SECRET_KEY'], str) or len(app.config['SECRET_KEY'].strip()) < 32:
+            raise ValueError('Configure a strong persistent SECRET_KEY before enabling checkout or HTTPS cookies.')
+    if not app.config['SECRET_KEY']:
+        app.config['SECRET_KEY'] = secrets.token_hex(32)
+    os.makedirs(os.path.dirname(os.path.abspath(app.config['PAYMENT_DB'])),exist_ok=True)
+    payments = Payments(app.config['PAYMENT_DB'],key,secret)
+    predictor = CareerPredictor()
+    def owner():
+        if 'owner' not in session: session['owner']=secrets.token_urlsafe(24)
+        return session['owner']
+    def csrf():
+        if 'csrf' not in session: session['csrf']=secrets.token_urlsafe(24)
+        return session['csrf']
+    def check_csrf():
+        token=request.headers.get('X-CSRF-Token') or request.form.get('csrf','')
+        if not hmac.compare_digest(csrf().encode(),token.encode()): abort(403)
+    @app.after_request
+    def headers(response):
+        response.headers['X-Content-Type-Options']='nosniff'
+        response.headers['X-Frame-Options']='DENY'
+        response.headers['Referrer-Policy']='same-origin'
+        if request.endpoint != 'static': response.headers['Cache-Control']='no-store'
+        return response
+    @app.get('/')
+    def index(): return render_template('index.html',csrf=csrf())
+    @app.post('/predict')
+    def predict():
+        check_csrf()
+        try: data=validate_form(request.form)
+        except ValueError as e: return render_template('index.html',error=str(e),csrf=csrf(),submitted=request.form),400
+        try: rid=payments.save(owner(),predictor.predict_career(**data))
+        except Exception:
+            app.logger.exception('Prediction failed')
+            return render_template('index.html',error='Prediction unavailable. Please try again.',csrf=csrf(),submitted=request.form),500
+        return redirect(url_for('report',rid=rid),code=303)
+    @app.get('/report/<rid>')
+    def report(rid):
+        try: row=payments.get(rid,owner())
+        except PaymentError: abort(404)
+        result=json.loads(row['result']); premium=bool(row['payment_id'])
+        if not premium:
+            for field in ('skill_gaps','company_readiness','action_plan','alternative_companies'): result.pop(field,None)
+        return render_template('result.html',result=result,premium=premium,checkout=payments.enabled,rid=rid,csrf=csrf())
+    @app.post('/report/<rid>/order')
+    def order(rid):
+        check_csrf()
+        try: oid=payments.order(rid,owner())
+        except PaymentError as e: return jsonify(error=str(e)),400
+        return jsonify(order_id=oid,key=payments.key,amount=AMOUNT,currency=CURRENCY)
+    @app.post('/report/<rid>/verify')
+    def verify(rid):
+        check_csrf(); data=request.get_json(silent=True)
+        if not isinstance(data,dict): abort(400)
+        try: payments.verify(rid,owner(),data.get('razorpay_order_id'),data.get('razorpay_payment_id'),data.get('razorpay_signature'))
+        except PaymentError as e: return jsonify(error=str(e)),400
+        return jsonify(ok=True)
+    return app
 
-
-@app.route('/')
-def index():
-    return render_template('index.html')
-
-
-@app.route('/predict', methods=['POST'])
-def predict():
-    try:
-        f = request.form
-
-        # ── Original personality + aptitude ─────────────────────────────────
-        features = [
-            float(f['o_score']), float(f['c_score']),
-            float(f['e_score']), float(f['a_score']),
-            float(f['n_score']), float(f['numerical']),
-            float(f['spatial']), float(f['perceptual']),
-            float(f['abstract']), float(f['verbal']),
-        ]
-
-        yoe          = int(f.get('yoe', 0) or 0)
-        coding_rank  = f.get('coding_rank', '').strip() or None
-        fav_domain   = f.get('favorite_domain', '').strip() or None
-        target_co    = f.get('target_company', '').strip() or None
-        disciplines_raw = f.get('disciplines', '')
-        disciplines  = [d.strip() for d in disciplines_raw.split(',')] if disciplines_raw.strip() else None
-
-        # ── New readiness criteria ───────────────────────────────────────────
-        education_level   = f.get('education_level', 'bachelor')
-        degree_field      = f.get('degree_field', 'stem')
-        gpa               = float(f.get('gpa', 3.0) or 3.0)
-
-        certs_raw         = f.get('certifications', '')
-        certifications    = [c.strip() for c in certs_raw.split(',') if c.strip()] if certs_raw else []
-
-        github_level      = f.get('github_level', 'low')
-        internships       = int(f.get('internships', 0) or 0)
-        communication_score = float(f.get('communication_score', 5) or 5)
-        leadership_level  = f.get('leadership_level', 'none')
-        dsa_score         = float(f.get('dsa_score', 5) or 5)
-        system_design_score = float(f.get('system_design_score', 5) or 5)
-        open_source       = 'open_source' in f
-        hackathons        = int(f.get('hackathons', 0) or 0)
-
-        result = predictor.predict_career(
-            features=features,
-            yoe=yoe,
-            competitive_coding_rank=coding_rank,
-            favorite_domain=fav_domain,
-            familiar_disciplines=disciplines,
-            target_company=target_co,
-            education_level=education_level,
-            degree_field=degree_field,
-            gpa=gpa,
-            certifications=certifications,
-            github_level=github_level,
-            internships=internships,
-            communication_score=communication_score,
-            leadership_level=leadership_level,
-            dsa_score=dsa_score,
-            system_design_score=system_design_score,
-            open_source=open_source,
-            hackathons=hackathons,
-        )
-
-        return render_template('result.html', result=result)
-
-    except Exception as e:
-        return render_template('index.html', error=f"Error processing your request: {str(e)}")
-
-
-if __name__ == '__main__':
-    app.run(debug=True)
+app=create_app()
+if __name__=='__main__': app.run(debug=False)
