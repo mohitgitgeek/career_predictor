@@ -16,6 +16,8 @@
     <p class="tagline">Your personalised career readiness report</p>
   </header>
 
+  <p>Exploratory profile matching only. Dataset: 105 records across 104 careers. Scores are not validated career or hiring probabilities.</p>
+
   <!-- ── Viability hero ──────────────────────────────────────── -->
   <div class="hero-card viability-{{ result.viability_assessment.level | lower }}">
     <div class="hero-left">
@@ -102,6 +104,30 @@
   </section>
 
   <!-- ── Skill Gaps ─────────────────────────────────────────── -->
+  {% if not premium %}
+  <section class="result-section"><h2>Unlock detailed career report</h2><p>Skill gaps, company readiness and action plan. ₹99 (test mode, no real charges).</p>
+  {% if checkout %}<button id="checkout-button" type="button">Test checkout</button><p id="payment-status" role="status"></p>
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script>
+  const btn = document.getElementById('checkout-button');
+  const status = document.getElementById('payment-status');
+  const csrf = {{ csrf | tojson }};
+  async function post(url, data) {
+    const res = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(data)});
+    const body = await res.json(); if(!res.ok) throw new Error(body.error || 'Request failed'); return body;
+  }
+  btn.onclick = async () => {
+    btn.disabled=true;
+    try {
+      const o=await post({{ url_for('order',rid=rid) | tojson }},{});
+      new Razorpay({key:o.key,order_id:o.order_id,amount:o.amount,currency:o.currency,name:'Career Predictor',handler:async response=>{
+        try { await post({{ url_for('verify',rid=rid) | tojson }},response); location.reload(); }
+        catch(e){status.textContent=e.message;btn.disabled=false;}
+      },modal:{ondismiss:()=>{btn.disabled=false;}}}).open();
+    } catch(e){status.textContent=e.message;btn.disabled=false;}
+  };
+  </script>{% else %}<p>Checkout is not configured.</p>{% endif %}</section>
+  {% endif %}
   {% if result.skill_gaps %}
   <section class="result-section">
     <h2 class="section-title">⚠️ Skill Gaps Identified</h2>
@@ -210,7 +236,7 @@
   ].map(v => parseFloat((v * 10).toFixed(1)));
 
   const ctx = document.getElementById('radarChart').getContext('2d');
-  new Chart(ctx, {
+  if (typeof Chart !== 'undefined') new Chart(ctx, {
     type: 'radar',
     data: {
       labels: labels,

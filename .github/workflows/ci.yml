@@ -1,0 +1,20 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: python -m pip install --only-binary=:all: -r requirements.txt pytest==8.4.2
+      - run: python -c "import flask, dotenv"
+      - run: python -m pytest -q
+      - run: |
+          test ! -e docs/model_data.json
+          test ! -e docs/predictor.js
+          test -z "$(git ls-files | grep -E '(^|/)(\.env($|\.)|\.envrc$|secrets/)|\.(pem|key|sqlite3?|db)(-|$)' | grep -vE '(^|/)\.env\.example$' || true)"

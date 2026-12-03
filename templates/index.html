@@ -33,6 +33,7 @@
   </div>
 
   <form action="/predict" method="post" id="mainForm">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
     <div class="form-card">
 
       <!-- ═══════════════════════════════════════════════════════
