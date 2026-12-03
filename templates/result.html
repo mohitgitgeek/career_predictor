@@ -5,24 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Career Results — CareerPredictor</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
 
-<div class="page-shell">
+<main class="page-shell">
 
   <header class="site-header">
     <div class="logo">🎯 CareerPredictor</div>
     <p class="tagline">Your personalised career readiness report</p>
   </header>
 
-  <p>Exploratory profile matching only. Dataset: 105 records across 104 careers. Scores are not validated career or hiring probabilities.</p>
+  <aside class="notice"><strong>How to interpret this report</strong><p>Exploratory profile matching only. Dataset: 105 records across 104 careers. Scores are not validated career or hiring probabilities.</p></aside>
 
-  <!-- ── Viability hero ──────────────────────────────────────── -->
+  <!-- ── readiness hero ──────────────────────────────────────── -->
   <div class="hero-card viability-{{ result.viability_assessment.level | lower }}">
     <div class="hero-left">
       <div class="big-score">{{ (result.viability_assessment.score * 100) | round | int }}%</div>
-      <div class="big-label">Overall Readiness</div>
+      <div class="big-label">Readiness index</div>
     </div>
     <div class="hero-right">
       <div class="viability-badge badge-{{ result.viability_assessment.level | lower }}">
@@ -35,7 +34,7 @@
 
   <!-- ── Top Career Predictions ─────────────────────────────── -->
   <section class="result-section">
-    <h2 class="section-title">🏆 Recommended Careers</h2>
+    <h2 class="section-title">Recommended career directions</h2><p class="section-sub">Tree leaf scores describe the training samples in a model leaf, not your likelihood of succeeding in a career.</p>
     <div class="career-cards">
       {% for i in range(result.predicted_careers | length) %}
       {% set career = result.predicted_careers[i] %}
@@ -44,22 +43,16 @@
       <div class="career-card {% if i == 0 %}top-career{% endif %}">
         <div class="career-rank">#{{ i + 1 }}</div>
         <div class="career-name">{{ career }}</div>
-        <div class="career-bar-wrap">
+        <div class="career-bar-wrap" aria-hidden="true">
           <div class="career-bar" style="width: {{ pct }}%"></div>
         </div>
-        <div class="career-pct">{{ pct }}% match</div>
+        <div class="career-pct">{{ pct }}% leaf score</div>
       </div>
       {% endfor %}
     </div>
   </section>
 
-  <!-- ── Readiness Radar Chart ──────────────────────────────── -->
-  <section class="result-section">
-    <h2 class="section-title">📡 Readiness Profile Radar</h2>
-    <div class="chart-wrap">
-      <canvas id="radarChart" width="420" height="420"></canvas>
-    </div>
-  </section>
+
 
   <!-- ── Factor Breakdown ───────────────────────────────────── -->
   <section class="result-section">
@@ -68,7 +61,7 @@
 
       {% set fd = result.readiness_factors %}
       {% set factor_labels = {
-        'model_confidence': ('🤖', 'AI Confidence'),
+        'model_confidence': ('🤖', 'Model leaf score'),
         'coding_skill':     ('💻', 'Coding Skill'),
         'dsa':              ('🧮', 'DSA / Algorithms'),
         'portfolio':        ('🗂️', 'Portfolio / Projects'),
@@ -94,7 +87,7 @@
           <span class="factor-name">{{ label }}</span>
           <span class="factor-score score-{{ tier }}">{{ pct }}%</span>
         </div>
-        <div class="factor-bar-bg">
+        <div class="factor-bar-bg" aria-hidden="true">
           <div class="factor-bar-fill fill-{{ tier }}" style="width:{{ pct }}%"></div>
         </div>
       </div>
@@ -105,30 +98,21 @@
 
   <!-- ── Skill Gaps ─────────────────────────────────────────── -->
   {% if not premium %}
-  <section class="result-section"><h2>Unlock detailed career report</h2><p>Skill gaps, company readiness and action plan. ₹99 (test mode, no real charges).</p>
-  {% if checkout %}<button id="checkout-button" type="button">Test checkout</button><p id="payment-status" role="status"></p>
-  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
-  <script>
-  const btn = document.getElementById('checkout-button');
-  const status = document.getElementById('payment-status');
-  const csrf = {{ csrf | tojson }};
-  async function post(url, data) {
-    const res = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(data)});
-    const body = await res.json(); if(!res.ok) throw new Error(body.error || 'Request failed'); return body;
-  }
-  btn.onclick = async () => {
-    btn.disabled=true;
-    try {
-      const o=await post({{ url_for('order',rid=rid) | tojson }},{});
-      new Razorpay({key:o.key,order_id:o.order_id,amount:o.amount,currency:o.currency,name:'Career Predictor',handler:async response=>{
-        try { await post({{ url_for('verify',rid=rid) | tojson }},response); location.reload(); }
-        catch(e){status.textContent=e.message;btn.disabled=false;}
-      },modal:{ondismiss:()=>{btn.disabled=false;}}}).open();
-    } catch(e){status.textContent=e.message;btn.disabled=false;}
-  };
-  </script>{% else %}<p>Checkout is not configured.</p>{% endif %}</section>
+  <section class="result-section premium-card">
+    <div class="premium-top"><div><span class="eyebrow">Optional premium report</span><h2 class="section-title">Unlock detailed career report</h2></div><div class="price">₹99 <small>test mode</small></div></div>
+    <p class="section-sub">No real charges. Premium guidance is unlocked only after server verification.</p>
+    <ul class="feature-list"><li>Personalised skill gaps</li><li>Action plan and alternative paths</li><li>Company checklist for supported companies</li></ul>
+    {% if checkout %}
+    <button class="btn btn-primary" id="checkout-button" type="button" data-order="{{ url_for('order',rid=rid) }}" data-verify="{{ url_for('verify',rid=rid) }}" data-csrf="{{ csrf }}">Start test checkout</button>
+    <p id="payment-status" role="status" aria-live="polite" class="payment-status"></p>
+    <noscript><p>JavaScript is required for test checkout.</p></noscript>
+    <script src="{{ url_for('static',filename='checkout.js') }}" defer></script>
+    {% else %}<p class="notice">Test checkout is currently unavailable. Your free report is still available.</p>{% endif %}
+  </section>
+  {% else %}
+  <section class="result-section"><h2 class="section-title">Premium report unlocked</h2><p>Your test payment has been verified.</p><button type="button" class="btn btn-secondary" id="print-report">Print / save PDF</button><script src="{{ url_for('static',filename='report.js') }}" defer></script></section>
   {% endif %}
-  {% if result.skill_gaps %}
+  {% if premium and result.skill_gaps %}
   <section class="result-section">
     <h2 class="section-title">⚠️ Skill Gaps Identified</h2>
     <div class="gap-list">
@@ -146,10 +130,10 @@
   {% endif %}
 
   <!-- ── Company Readiness ──────────────────────────────────── -->
-  {% if result.company_readiness %}
+  {% if premium and result.company_readiness %}
   {% set cr = result.company_readiness %}
   <section class="result-section">
-    <h2 class="section-title">🏢 {{ cr.company }} — Readiness Checklist</h2>
+    <h2 class="section-title">🏢 {{ cr.company }} — Readiness Checklist</h2><p class="section-sub">Illustrative criteria only; verify current requirements with the employer.</p>
     <div class="company-header">
       <div class="company-score-ring">
         <svg viewBox="0 0 120 120" class="ring-svg">
@@ -158,7 +142,7 @@
             stroke="{% if cr.readiness_percent >= 70 %}#10b981{% elif cr.readiness_percent >= 45 %}#f59e0b{% else %}#ef4444{% endif %}"
             stroke-width="10"
             stroke-dasharray="{{ cr.readiness_percent * 3.14159 }} 314.159"
-            stroke-dashoffset="78.54"
+            stroke-dashoffset="0"
             stroke-linecap="round"
             transform="rotate(-90 60 60)"/>
           <text x="60" y="55" text-anchor="middle" class="ring-pct">{{ cr.readiness_percent }}%</text>
@@ -166,7 +150,7 @@
         </svg>
       </div>
       <div class="company-culture">
-        <div class="culture-label">Culture &amp; Fit</div>
+        <div class="culture-label">Illustrative culture &amp; fit</div>
         <div class="culture-text">{{ cr.culture_fit }}</div>
       </div>
     </div>
@@ -187,7 +171,7 @@
   {% endif %}
 
   <!-- ── Action Plan ────────────────────────────────────────── -->
-  {% if result.action_plan %}
+  {% if premium and result.action_plan %}
   <section class="result-section">
     <h2 class="section-title">🗺️ Your Action Plan</h2>
     <div class="action-list">
@@ -202,7 +186,7 @@
   {% endif %}
 
   <!-- ── Alternative Companies ─────────────────────────────── -->
-  {% if result.alternative_companies %}
+  {% if premium and result.alternative_companies %}
   <section class="result-section">
     <h2 class="section-title">🔀 Alternative Company Paths</h2>
     <p class="section-sub">Based on your current profile, these routes may be more immediately accessible:</p>
@@ -215,64 +199,12 @@
   {% endif %}
 
   <div class="back-wrap">
-    <a href="/" class="btn btn-secondary">← Try Again</a>
+    <a href="{{ url_for('index') }}" class="btn btn-secondary">← Try Again</a>
   </div>
 
-</div><!-- /page-shell -->
+</main><!-- /page-shell -->
 
-<!-- ── Radar chart data ───────────────────────────────────── -->
-<script>
-  const fd = {{ result.readiness_factors | tojson }};
 
-  const labels = [
-    'AI Confidence', 'Coding Skill', 'DSA / Algorithms',
-    'Portfolio', 'Experience', 'Education',
-    'Degree Fit', 'Certifications', 'Communication', 'Leadership'
-  ];
-  const data = [
-    fd.model_confidence, fd.coding_skill, fd.dsa,
-    fd.portfolio, fd.experience, fd.education_level,
-    fd.degree_relevance, fd.certifications, fd.communication, fd.leadership
-  ].map(v => parseFloat((v * 10).toFixed(1)));
-
-  const ctx = document.getElementById('radarChart').getContext('2d');
-  if (typeof Chart !== 'undefined') new Chart(ctx, {
-    type: 'radar',
-    data: {
-      labels: labels,
-      datasets: [{
-        label: 'Your Profile',
-        data: data,
-        backgroundColor: 'rgba(55, 62, 152, 0.18)',
-        borderColor: '#373e98',
-        borderWidth: 2,
-        pointBackgroundColor: '#f16775',
-        pointBorderColor: '#fff',
-        pointRadius: 5,
-        pointHoverRadius: 7,
-      }]
-    },
-    options: {
-      responsive: true,
-      scales: {
-        r: {
-          min: 0, max: 10, ticks: { stepSize: 2, color: '#64748b', font: { size: 11 } },
-          grid:       { color: 'rgba(0,0,0,0.07)' },
-          angleLines:  { color: 'rgba(0,0,0,0.10)' },
-          pointLabels: { color: '#374151', font: { size: 12, weight: '600' } },
-        }
-      },
-      plugins: {
-        legend: { labels: { color: '#374151', font: { size: 13 } } },
-        tooltip: {
-          callbacks: {
-            label: ctx => ` ${ctx.dataset.label}: ${ctx.raw}/10`
-          }
-        }
-      }
-    }
-  });
-</script>
 
 </body>
 </html>

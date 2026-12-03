@@ -24,3 +24,17 @@ def test_routes(tmp_path):
 def test_invalid_secret_config(tmp_path,config):
     with pytest.raises(ValueError):
         create_app({'PAYMENT_DB':str(tmp_path/'p.db'), **config})
+
+def test_form_preserves_values_and_frontend(tmp_path):
+    app=create_app({'TESTING':True,'SECRET_KEY':'test','PAYMENT_DB':str(tmp_path/'ui.db'),'RAZORPAY_KEY_ID':'','RAZORPAY_KEY_SECRET':''})
+    c=app.test_client()
+    page=c.get('/')
+    assert b'step-progress' in page.data and b'assessment.js' in page.data
+    with c.session_transaction() as session: token=session['csrf']
+    form=dict.fromkeys(FEATURES,'5') | {'csrf':token,'gpa':'4.5','target_company':'Example & Co'}
+    response=c.post('/predict',data=form)
+    assert response.status_code==400
+    assert b'Example &amp; Co' in response.data
+    assert b'value="4.5"' in response.data
+    for asset in ('assessment.js','checkout.js','report.js','styles.css'):
+        assert c.get('/static/'+asset).status_code==200

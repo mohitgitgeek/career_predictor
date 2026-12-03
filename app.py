@@ -44,11 +44,11 @@ def create_app(config=None):
     def predict():
         check_csrf()
         try: data=validate_form(request.form)
-        except ValueError as e: return render_template('index.html',error=str(e),csrf=csrf()),400
+        except ValueError as e: return render_template('index.html',error=str(e),csrf=csrf(),submitted=request.form),400
         try: rid=payments.save(owner(),predictor.predict_career(**data))
         except Exception:
             app.logger.exception('Prediction failed')
-            return render_template('index.html',error='Prediction unavailable. Please try again.',csrf=csrf()),500
+            return render_template('index.html',error='Prediction unavailable. Please try again.',csrf=csrf(),submitted=request.form),500
         return redirect(url_for('report',rid=rid),code=303)
     @app.get('/report/<rid>')
     def report(rid):

@@ -28,3 +28,6 @@ The legacy browser predictor and exported model JSON have been removed from this
 - System design and disciplines are accepted but not used by existing scoring rules. Scaling is retained to avoid unvalidated model changes.
 - Implement durable identity, payment webhooks/reconciliation, refunds, entitlement recovery, concurrent order idempotency, rate limiting, HTTPS, secure secret and database storage, privacy/retention controls and monitoring before production. Do not accept live payments.
 - The prior model/payment unit tests passed; Flask route tests and actual Razorpay checkout remain unverified locally. CI is configured to install dependencies and run route tests.
+
+## Frontend
+The responsive public landing page has no assessment or payment form. Use the local Flask application to access the five-step wizard, free report and optional test checkout. The wizard supports per-step validation and no-JavaScript form submission. Checkout loads the provider script only on demand, retries verification in memory without initiating a second payment, and never stores payment payloads in browser storage. Paid reports can be printed. Hosting the application publicly requires a separate HTTPS backend; no hosted URL is configured yet.
