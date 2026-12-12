@@ -23,6 +23,16 @@ def main():
                     def fit():
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), f'Overflow at {width}px'
                     fit()
+                    assert page.get_by_role('heading',name='Career Predictor',exact=True).is_visible()
+                    page.get_by_role('link',name='Sign In',exact=True).click()
+                    assert page.get_by_role('heading',name='Sign in',exact=True).is_visible()
+                    page.go_back()
+                    page.get_by_role('link',name='Create Account',exact=True).click()
+                    assert page.get_by_role('heading',name='Create your account',exact=True).is_visible()
+                    page.go_back()
+                    page.get_by_role('link',name='Use as Guest',exact=True).click()
+                    page.wait_for_url('**/assessment')
+                    fit()
                     for step in range(4):
                         page.locator('#nextBtn').click()
                         fit()

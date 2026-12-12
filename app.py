@@ -174,7 +174,12 @@ def create_app(config=None):
             return jsonify(status='unavailable'),503
         return jsonify(status='ok')
     @app.get('/')
-    def index(): return render_template('index.html',csrf=csrf())
+    def index():
+        if session.get('account'): return redirect(url_for('dashboard'))
+        csrf()
+        return render_template('welcome.html')
+    @app.get('/assessment')
+    def assessment(): return render_template('index.html',csrf=csrf())
     @app.post('/predict')
     def predict():
         check_csrf()
@@ -207,7 +212,7 @@ def create_app(config=None):
         except PaymentError as e: return jsonify(error=str(e)),400
         return jsonify(ok=True)
     # Compile templates at startup, not in competing first-request threads.
-    for template in ('index.html', 'result.html', 'account.html', 'dashboard.html', 'privacy.html'):
+    for template in ('welcome.html', 'index.html', 'result.html', 'account.html', 'dashboard.html', 'privacy.html'):
         app.jinja_env.get_template(template)
     @app.cli.command('prune-reports')
     def prune_reports():

@@ -26,6 +26,9 @@ def main():
         client.auth=('beta',os.environ['BETA_ACCESS_TOKEN'])
         response=get('')
         assert response.status_code==200
+        assert all(label in response.text for label in ('Sign In','Create Account','Use as Guest'))
+        response=get('assessment')
+        assert response.status_code==200
         parser=CSRF()
         parser.feed(response.text)
         assert parser.token
