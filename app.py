@@ -37,6 +37,12 @@ def create_app(config=None):
     def check_csrf():
         token=request.headers.get('X-CSRF-Token') or request.form.get('csrf','')
         if not hmac.compare_digest(csrf().encode(),token.encode()): abort(403)
+    @app.before_request
+    def validate_account_session():
+        if request.endpoint in ('static','health'): return
+        if session.get('account') and not accounts.session_valid(session.get('auth_token'),session['account']):
+            session.clear()
+
     @app.after_request
     def headers(response):
         response.headers['X-Content-Type-Options']='nosniff'
@@ -54,8 +60,15 @@ def create_app(config=None):
             try:
                 username=request.form.get('username','')
                 password=request.form.get('password','')
+                # Do not trust arbitrary forwarded IP headers. Proxy setup is explicit.
+                address=request.remote_addr or 'unknown'
+                ip_ok=accounts.allow_attempt('ip:'+address,30)
+                user_ok=accounts.allow_attempt('user:'+username.strip().lower()[:128],10)
+                if not (ip_ok and user_ok):
+                    return render_template('account.html',mode=mode,error='Too many attempts. Please try again in 15 minutes.',csrf=csrf()),429,{'Retry-After':'900'}
                 uid=accounts.register(username,password,session.get('owner')) if mode=='register' else accounts.authenticate(username,password)
                 session.clear()
+                session['auth_token']=accounts.start_session(uid)
                 session['account']=uid
                 session['owner']=uid
                 session.permanent=True
@@ -70,6 +83,7 @@ def create_app(config=None):
     @app.post('/logout')
     def logout():
         check_csrf()
+        accounts.revoke_session(session.get('auth_token'))
         session.clear()
         return redirect(url_for('index'),code=303)
     @app.get('/healthz')
@@ -119,6 +133,10 @@ def create_app(config=None):
     def prune_reports():
         """Remove expired unpaid reports that have no outstanding order."""
         payments.prune_expired()
+        import time
+        with payments.store.write_lock, payments.store.connect() as db:
+            db.execute('DELETE FROM account_sessions WHERE expires<=?', (int(time.time()),))
+            db.execute('DELETE FROM auth_limits WHERE expires<=?', (int(time.time()),))
     return app
 
 app=create_app()
