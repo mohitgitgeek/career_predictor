@@ -13,6 +13,7 @@ def create_app(config=None):
     app = Flask(__name__, instance_relative_config=True)
     app.config.update(SECRET_KEY=os.environ.get('SECRET_KEY'), MAX_CONTENT_LENGTH=16384, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_SECURE=os.environ.get('COOKIE_SECURE')=='1', PAYMENT_DB=os.environ.get('PAYMENT_DB') or os.path.join(app.instance_path,'payments.sqlite3'), RAZORPAY_KEY_ID=os.environ.get('RAZORPAY_KEY_ID',''), RAZORPAY_KEY_SECRET=os.environ.get('RAZORPAY_KEY_SECRET',''))
     app.config.update(DATABASE_URL=os.environ.get('DATABASE_URL'), CLOUD_MODE=os.environ.get('CLOUD_MODE')=='1', PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
+    app.config['RAZORPAY_WEBHOOK_SECRET']=os.environ.get('RAZORPAY_WEBHOOK_SECRET','')
     if config: app.config.update(config)
     if app.config['CLOUD_MODE'] and (not app.config['DATABASE_URL'] or not app.config['SESSION_COOKIE_SECURE']):
         raise ValueError('Cloud mode requires PostgreSQL and secure cookies.')
@@ -76,6 +77,62 @@ def create_app(config=None):
             except AccountError as exc:
                 error=str(exc)
         return render_template('account.html',mode=mode,error=error,csrf=csrf()),400 if error else 200
+    @app.route('/account/recovery',methods=['GET','POST'])
+    def recovery():
+        error=None
+        code=None
+        authenticated=bool(session.get('account'))
+        if request.method=='POST':
+            check_csrf()
+            if not accounts.allow_attempt('recovery-ip:'+(request.remote_addr or 'unknown'),10):
+                return render_template('privacy.html',mode='recovery',authenticated=authenticated,error='Too many attempts. Try again in 15 minutes.',csrf=csrf()),429
+            try:
+                if authenticated:
+                    code=accounts.issue_recovery(owner(),request.form.get('password',''))
+                else:
+                    username=request.form.get('username','')
+                    if not accounts.allow_attempt('recovery-user:'+username.strip().lower()[:128],5):
+                        abort(429)
+                    accounts.reset_password(username,request.form.get('code',''),request.form.get('password',''))
+                    session.clear()
+                    return redirect(url_for('account',mode='login'),code=303)
+            except AccountError as exc: error=str(exc)
+        return render_template('privacy.html',mode='recovery',authenticated=authenticated,error=error,code=code,csrf=csrf()),400 if error else 200
+
+    @app.route('/account/delete',methods=['GET','POST'])
+    def delete_account():
+        if not session.get('account'): return redirect(url_for('account',mode='login'))
+        error=None
+        if request.method=='POST':
+            check_csrf()
+            if not accounts.allow_attempt('delete:'+owner(),5): abort(429)
+            try:
+                if request.form.get('confirm')!='DELETE': raise AccountError('Type DELETE to confirm.')
+                accounts.delete_account(owner(),request.form.get('password',''))
+                session.clear()
+                return redirect(url_for('index'),code=303)
+            except AccountError as exc: error=str(exc)
+        return render_template('privacy.html',mode='delete',error=error,csrf=csrf()),400 if error else 200
+
+    @app.post('/webhooks/razorpay')
+    def razorpay_webhook():
+        secret=app.config['RAZORPAY_WEBHOOK_SECRET']
+        if not secret or not payments.enabled: abort(404)
+        raw=request.get_data()
+        signature=request.headers.get('X-Razorpay-Signature','')
+        expected=hmac.new(secret.encode(),raw,'sha256').hexdigest()
+        if not hmac.compare_digest(expected.encode(),signature.encode()): abort(403)
+        payload=request.get_json(silent=True)
+        if not isinstance(payload,dict): abort(400)
+        if payload.get('event')!='payment.captured': return jsonify(ok=True)
+        try:
+            entity=payload['payload']['payment']['entity']
+            if not isinstance(entity,dict): abort(400)
+            payments.reconcile(entity.get('order_id'),entity.get('id'))
+        except (KeyError,TypeError): abort(400)
+        except PaymentError: return jsonify(error='Reconciliation incomplete'),503
+        return jsonify(ok=True)
+
     @app.get('/dashboard')
     def dashboard():
         if not session.get('account'): return redirect(url_for('account',mode='login'))
@@ -127,7 +184,7 @@ def create_app(config=None):
         except PaymentError as e: return jsonify(error=str(e)),400
         return jsonify(ok=True)
     # Compile templates at startup, not in competing first-request threads.
-    for template in ('index.html', 'result.html', 'account.html', 'dashboard.html'):
+    for template in ('index.html', 'result.html', 'account.html', 'dashboard.html', 'privacy.html'):
         app.jinja_env.get_template(template)
     @app.cli.command('prune-reports')
     def prune_reports():

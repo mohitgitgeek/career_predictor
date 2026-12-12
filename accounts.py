@@ -1,4 +1,4 @@
-"""Account identity and report ownership. No email delivery or reset service yet."""
+"""Account identity and report ownership. Recovery codes and privacy controls."""
 import re
 import secrets
 import hashlib
@@ -15,6 +15,7 @@ class Accounts:
         with store.write_lock, store.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS account_sessions (token_hash TEXT PRIMARY KEY, owner TEXT NOT NULL, expires BIGINT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS recovery_codes (owner TEXT PRIMARY KEY, code_hash TEXT NOT NULL)')
             db.execute('CREATE INDEX IF NOT EXISTS session_expiry ON account_sessions(expires)')
             db.execute('CREATE TABLE IF NOT EXISTS auth_limits (bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL, expires BIGINT NOT NULL)')
             db.execute('CREATE INDEX IF NOT EXISTS auth_limit_expiry ON auth_limits(expires)')
@@ -79,6 +80,51 @@ class Accounts:
                 'expires=CASE WHEN auth_limits.expires<=? THEN ? ELSE auth_limits.expires END RETURNING hits',
                 (self.digest(bucket),1,now+window,now,now,now+window)).fetchone()
         return row['hits']<=limit
+
+    def issue_recovery(self, owner, password):
+        with self.store.connect() as db:
+            row=db.execute('SELECT password_hash FROM accounts WHERE id=?',(owner,)).fetchone()
+        if not row or len(password)>128 or not check_password_hash(row['password_hash'],password):
+            raise AccountError('Password is incorrect.')
+        code=secrets.token_urlsafe(32)
+        with self.store.write_lock, self.store.connect() as db:
+            # Guard against concurrent password reset or account deletion.
+            updated=db.execute('UPDATE accounts SET password_hash=password_hash WHERE id=? AND password_hash=?',(owner,row['password_hash']))
+            if updated.rowcount!=1: raise AccountError('Please sign in again.')
+            db.execute('INSERT INTO recovery_codes(owner,code_hash) VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET code_hash=excluded.code_hash',(owner,self.digest(code)))
+        return code
+
+    def reset_password(self, username, code, password):
+        if not 12<=len(password)<=128 or len(code)>128 or len(username)>32:
+            raise AccountError('Invalid recovery details or new password.')
+        with self.store.connect() as db:
+            row=db.execute('SELECT id FROM accounts WHERE username=?',(username.strip().lower(),)).fetchone()
+        if not row: raise AccountError('Invalid recovery details.')
+        owner=row['id']
+        hashed=generate_password_hash(password)
+        with self.store.write_lock, self.store.connect() as db:
+            # Acquire account row first, consistent with code issue/delete.
+            if db.execute('UPDATE accounts SET password_hash=password_hash WHERE id=?',(owner,)).rowcount!=1:
+                raise AccountError('Invalid recovery details.')
+            consumed=db.execute('DELETE FROM recovery_codes WHERE owner=? AND code_hash=?',(owner,self.digest(code)))
+            if consumed.rowcount!=1: raise AccountError('Invalid recovery details.')
+            db.execute('UPDATE accounts SET password_hash=? WHERE id=?',(hashed,owner))
+            db.execute('DELETE FROM account_sessions WHERE owner=?',(owner,))
+
+    def delete_account(self, owner, password):
+        with self.store.connect() as db:
+            row=db.execute('SELECT password_hash FROM accounts WHERE id=?',(owner,)).fetchone()
+        if not row or len(password)>128 or not check_password_hash(row['password_hash'],password):
+            raise AccountError('Password is incorrect.')
+        with self.store.write_lock, self.store.connect() as db:
+            if db.execute('UPDATE accounts SET password_hash=password_hash WHERE id=? AND password_hash=?',(owner,row['password_hash'])).rowcount!=1:
+                raise AccountError('Please sign in again.')
+            if db.execute('SELECT id FROM reports WHERE owner=? AND order_id IS NOT NULL AND payment_id IS NULL',(owner,)).fetchone():
+                raise AccountError('An outstanding test payment must be reconciled before deletion.')
+            db.execute('DELETE FROM reports WHERE owner=?',(owner,))
+            db.execute('DELETE FROM recovery_codes WHERE owner=?',(owner,))
+            db.execute('DELETE FROM account_sessions WHERE owner=?',(owner,))
+            db.execute('DELETE FROM accounts WHERE id=?',(owner,))
 
     def reports(self, owner):
         import time

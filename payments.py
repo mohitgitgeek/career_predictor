@@ -63,6 +63,28 @@ class Payments:
         with self._write_lock, self.db() as db:
             db.execute('UPDATE reports SET order_id=? WHERE id=? AND order_id IS NULL',(order['id'],rid))
         return self.get(rid,owner)['order_id']
+    def reconcile(self, order_id, payment_id):
+        if not isinstance(order_id,str) or not isinstance(payment_id,str) or not payment_id.startswith('pay_') or not payment_id.isascii() or not payment_id[4:].isalnum():
+            raise PaymentError('Invalid payment details.')
+        with self.db() as db:
+            row=db.execute('SELECT id,payment_id FROM reports WHERE order_id=?',(order_id,)).fetchone()
+        if not row: return False
+        if row['payment_id']==payment_id: return True
+        if row['payment_id']: raise PaymentError('Report already unlocked.')
+        self.capture_verified(row['id'],order_id,payment_id)
+        return True
+
+    def capture_verified(self,rid,order_id,payment_id):
+        payment=self.api('GET','payments/'+payment_id)
+        if any(payment.get(k)!=v for k,v in {'id':payment_id,'order_id':order_id,'amount':AMOUNT,'currency':CURRENCY,'status':'captured'}.items()):
+            raise PaymentError('Payment has not been captured for this order.')
+        try:
+            with self._write_lock, self.db() as db:
+                db.execute('UPDATE reports SET payment_id=? WHERE id=? AND order_id=? AND payment_id IS NULL',(payment_id,rid,order_id))
+                row=db.execute('SELECT payment_id FROM reports WHERE id=?',(rid,)).fetchone()
+                if not row or row['payment_id']!=payment_id: raise PaymentError('Report already unlocked or unavailable.')
+        except DuplicateRecord as exc: raise PaymentError('Payment already used.') from exc
+
     def verify(self,rid,owner,order_id,payment_id,signature):
         row = self.get(rid,owner)
         if not self.enabled or not order_id or order_id != row['order_id'] or not isinstance(payment_id,str) or not payment_id.startswith('pay_') or not payment_id.isascii() or not payment_id[4:].isalnum() or not isinstance(signature,str) or not signature.isascii():
@@ -71,11 +93,4 @@ class Payments:
         if not hmac.compare_digest(expected,signature): raise PaymentError('Invalid payment signature.')
         if row['payment_id'] == payment_id: return
         if row['payment_id']: raise PaymentError('Report already unlocked.')
-        payment = self.api('GET','payments/'+payment_id)
-        if any(payment.get(k) != v for k,v in {'id':payment_id,'order_id':order_id,'amount':AMOUNT,'currency':CURRENCY,'status':'captured'}.items()):
-            raise PaymentError('Payment has not been captured for this order.')
-        try:
-            with self._write_lock, self.db() as db:
-                db.execute('UPDATE reports SET payment_id=? WHERE id=? AND payment_id IS NULL',(payment_id,rid))
-        except DuplicateRecord as exc: raise PaymentError('Payment already used.') from exc
-        if self.get(rid,owner)['payment_id'] != payment_id: raise PaymentError('Report already unlocked.')
+        self.capture_verified(rid,order_id,payment_id)
