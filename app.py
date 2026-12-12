@@ -38,6 +38,13 @@ def create_app(config=None):
         response.headers['Referrer-Policy']='same-origin'
         if request.endpoint != 'static': response.headers['Cache-Control']='no-store'
         return response
+    @app.get('/healthz')
+    def health():
+        try:
+            with payments.db() as db: db.execute('SELECT 1').fetchone()
+        except Exception:
+            return jsonify(status='unavailable'),503
+        return jsonify(status='ok')
     @app.get('/')
     def index(): return render_template('index.html',csrf=csrf())
     @app.post('/predict')

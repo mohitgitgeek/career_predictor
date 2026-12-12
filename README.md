@@ -31,3 +31,6 @@ The legacy browser predictor and exported model JSON have been removed from this
 
 ## Frontend
 The responsive public landing page has no assessment or payment form. Use the local Flask application to access the five-step wizard, free report and optional test checkout. The wizard supports per-step validation and no-JavaScript form submission. Checkout loads the provider script only on demand, retries verification in memory without initiating a second payment, and never stores payment payloads in browser storage. Paid reports can be printed. Hosting the application publicly requires a separate HTTPS backend; no hosted URL is configured yet.
+
+## Release acceptance
+See [BENCHMARKS.md](BENCHMARKS.md) for the rule-of-three acceptance gates. Do not interpret a successful commit as a passed benchmark.

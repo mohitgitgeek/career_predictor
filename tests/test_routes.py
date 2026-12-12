@@ -1,5 +1,5 @@
 import pytest
-pytest.importorskip('flask')
+import flask
 from app import create_app
 from validators import FEATURES
 

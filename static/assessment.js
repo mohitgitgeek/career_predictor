@@ -55,4 +55,5 @@ document.querySelectorAll('input[type=range]').forEach(el => {
   if(out) { syncVal(el,out.id); el.setAttribute('aria-describedby',out.id); }
 });
 document.documentElement.classList.add('wizard-ready');
-showStep(0);
+const invalidPanel = panels.findIndex(panel => firstInvalid(panel));
+showStep(invalidPanel < 0 ? 0 : invalidPanel);

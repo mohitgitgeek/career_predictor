@@ -16,6 +16,7 @@ class Payments:
         if key and not key.startswith('rzp_test_'):
             raise ValueError('Only Razorpay test keys are supported.')
         with self.db() as db:
+            db.execute('PRAGMA journal_mode=WAL')
             db.execute('CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, owner TEXT NOT NULL, result TEXT NOT NULL, created INTEGER NOT NULL, order_id TEXT UNIQUE, payment_id TEXT UNIQUE)')
     @property
     def enabled(self):
@@ -30,13 +31,13 @@ class Payments:
     def save(self, owner, result):
         rid = secrets.token_urlsafe(24)
         with self.db() as db:
-            db.execute('DELETE FROM reports WHERE created < ? AND payment_id IS NULL', (int(time.time())-TTL,))
+            db.execute('DELETE FROM reports WHERE created < ? AND payment_id IS NULL AND order_id IS NULL', (int(time.time())-TTL,))
             db.execute('INSERT INTO reports(id,owner,result,created) VALUES(?,?,?,?)', (rid,owner,json.dumps(result),int(time.time())))
         return rid
     def get(self, rid, owner):
         with self.db() as db:
             row = db.execute('SELECT * FROM reports WHERE id=? AND owner=?',(rid,owner)).fetchone()
-        if not row or (not row['payment_id'] and row['created'] < time.time()-TTL): raise PaymentError('Report unavailable.')
+        if not row or (not row['payment_id'] and not row['order_id'] and row['created'] < time.time()-TTL): raise PaymentError('Report unavailable.')
         return dict(row)
     def api(self, method, path, **kwargs):
         if not self.enabled: raise PaymentError('Checkout is not configured.')

@@ -25,16 +25,16 @@
     </div>
     <div class="hero-right">
       <div class="viability-badge badge-{{ result.viability_assessment.level | lower }}">
-        {{ result.viability_assessment.level }} Viability
+        {{ result.viability_assessment.level }} readiness
       </div>
-      <p class="hero-explanation">{{ result.viability_assessment.explanation }}</p>
+      <p class="hero-explanation">This is an illustrative summary of your self-reported skills, education and preferences. It is not a hiring eligibility decision.</p>
       <p class="hero-domain">Domain assessed: <strong>{{ result.effective_domain | title }}</strong></p>
     </div>
   </div>
 
   <!-- ── Top Career Predictions ─────────────────────────────── -->
   <section class="result-section">
-    <h2 class="section-title">Recommended career directions</h2><p class="section-sub">Tree leaf scores describe the training samples in a model leaf, not your likelihood of succeeding in a career.</p>
+    <h2 class="section-title">Recommended career directions</h2><p class="section-sub">These suggestions come from a small experimental dataset. Explore the actual work, qualifications and entry requirements before deciding.</p>
     <div class="career-cards">
       {% for i in range(result.predicted_careers | length) %}
       {% set career = result.predicted_careers[i] %}
@@ -43,10 +43,7 @@
       <div class="career-card {% if i == 0 %}top-career{% endif %}">
         <div class="career-rank">#{{ i + 1 }}</div>
         <div class="career-name">{{ career }}</div>
-        <div class="career-bar-wrap" aria-hidden="true">
-          <div class="career-bar" style="width: {{ pct }}%"></div>
-        </div>
-        <div class="career-pct">{{ pct }}% leaf score</div>
+        <div class="career-pct">Explore</div>
       </div>
       {% endfor %}
     </div>
@@ -54,14 +51,15 @@
 
 
 
+  <section class="result-section"><h2 class="section-title">What to do next</h2><ol class="feature-list"><li>Read three entry-level job descriptions for a suggested career.</li><li>Try a small project or introductory course related to that career.</li><li>Discuss the path with a mentor or career adviser.</li></ol></section>
   <!-- ── Factor Breakdown ───────────────────────────────────── -->
   <section class="result-section">
-    <h2 class="section-title">📊 Factor Breakdown</h2>
+    <h2 class="section-title">Your profile breakdown</h2>
     <div class="factor-grid">
 
       {% set fd = result.readiness_factors %}
       {% set factor_labels = {
-        'model_confidence': ('🤖', 'Model leaf score'),
+        
         'coding_skill':     ('💻', 'Coding Skill'),
         'dsa':              ('🧮', 'DSA / Algorithms'),
         'portfolio':        ('🗂️', 'Portfolio / Projects'),

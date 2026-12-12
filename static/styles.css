@@ -511,3 +511,5 @@ input[type=range]{accent-color:var(--brand);min-height:36px}
 @media(max-width:640px){.page-shell{padding:22px 14px 40px}.form-card{padding:20px 16px}.stepper{gap:4px}.step-label{display:block;font-size:.65rem}.step-num{width:29px;height:29px}.step-connector{width:auto}.progress-summary{font-size:.8rem}.step-nav{flex-wrap:wrap}.step-nav .btn{flex:1}.career-card{min-width:0}.premium-top{align-items:flex-start}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 @media print{body{background:#fff}.page-shell{max-width:none;padding:0}.btn,.back-wrap,.payment-status,.premium-card{display:none!important}.result-section,.hero-card{box-shadow:none;break-inside:avoid}.site-header{margin-bottom:10px}}
+
+@media(max-width:400px){.stepper{gap:2px}.step-connector{display:none}.step-label{font-size:.62rem;overflow-wrap:anywhere}.progress-summary{flex-wrap:wrap}.career-card{grid-template-columns:24px minmax(0,1fr)}.form-grid{grid-template-columns:minmax(0,1fr)}.slider-row input{min-width:0}.check-row{flex-wrap:wrap}.check-score-pill{margin-left:0}}
