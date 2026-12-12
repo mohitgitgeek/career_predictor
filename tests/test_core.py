@@ -48,3 +48,19 @@ def test_uncaptured_or_mismatched(tmp_path,monkeypatch,change):
     assert not s.get(rid,'owner')['payment_id']
 def test_live_key_rejected(tmp_path):
     with pytest.raises(ValueError): Payments(str(tmp_path/'p.db'),'rzp_live_demo','secret')
+
+
+def test_prune_preserves_outstanding_and_paid(tmp_path):
+    import time
+    from payments import TTL
+    service = Payments(str(tmp_path/'prune.db'))
+    expired, pending, paid = [service.save('owner', {}) for _ in range(3)]
+    with service.db() as db:
+        db.execute('UPDATE reports SET created=?', (int(time.time())-TTL-60,))
+        db.execute('UPDATE reports SET order_id=? WHERE id=?', ('order_pending',pending))
+        db.execute('UPDATE reports SET order_id=?,payment_id=? WHERE id=?', ('order_paid','pay_paid',paid))
+    service.prune_expired()
+    with service.db() as db:
+        ids = {row['id'] for row in db.execute('SELECT id FROM reports')}
+    assert ids == {pending,paid}
+    with pytest.raises(PaymentError): service.get(expired,'owner')

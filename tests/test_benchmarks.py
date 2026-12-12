@@ -32,7 +32,7 @@ def test_50_concurrent_assessments(tmp_path):
             assert c.get(response.location).status_code==200
             return (perf_counter()-start)*1000
     with ThreadPoolExecutor(max_workers=50) as pool: durations=list(pool.map(run,range(50)))
-    print(f'50 concurrent local assessment flows p95: {p95(durations):.3f} ms')
+    print(f'50 concurrent local assessment flows: p50={statistics.median(durations):.3f} ms, p95={p95(durations):.3f} ms, max={max(durations):.3f} ms')
     assert p95(durations)<500
 
 def test_persistence_and_health(tmp_path):

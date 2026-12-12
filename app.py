@@ -78,6 +78,13 @@ def create_app(config=None):
         try: payments.verify(rid,owner(),data.get('razorpay_order_id'),data.get('razorpay_payment_id'),data.get('razorpay_signature'))
         except PaymentError as e: return jsonify(error=str(e)),400
         return jsonify(ok=True)
+    # Compile templates at startup, not in competing first-request threads.
+    for template in ('index.html', 'result.html'):
+        app.jinja_env.get_template(template)
+    @app.cli.command('prune-reports')
+    def prune_reports():
+        """Remove expired unpaid reports that have no outstanding order."""
+        payments.prune_expired()
     return app
 
 app=create_app()

@@ -34,3 +34,6 @@ The responsive public landing page has no assessment or payment form. Use the lo
 
 ## Release acceptance
 See [BENCHMARKS.md](BENCHMARKS.md) for the rule-of-three acceptance gates. Do not interpret a successful commit as a passed benchmark.
+
+### Report maintenance
+Expired unpaid reports without outstanding orders are pruned at startup. For long-running local instances, schedule `python -m flask --app app prune-reports` daily. Outstanding orders and paid reports are preserved for reconciliation. SQLite remains a local-development store, not a multi-instance production database.
