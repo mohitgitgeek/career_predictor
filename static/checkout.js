@@ -47,3 +47,15 @@ button?.addEventListener('click',async()=>{
     message('Complete the test payment in the checkout window.');checkout.open();
   }catch(e){message(e.name==='AbortError'?'Request timed out. Please retry.':e.message);loading(false);}
 });
+
+const recoverButton=document.getElementById('recover-payment');
+recoverButton?.addEventListener('click',async()=>{
+  if(busy)return;
+  loading(true);recoverButton.disabled=true;message('Checking previous payment…');
+  try{
+    const result=await post(recoverButton.dataset.recover,{});
+    if(result.ok){message('Payment verified. Opening report…');location.reload();return;}
+    message('No captured test payment found yet. If you just paid, check again shortly.');
+  }catch(e){message(e.name==='AbortError'?'Payment check timed out. Try again.':e.message);}
+  finally{loading(false);recoverButton.disabled=false;}
+});

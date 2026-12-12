@@ -76,6 +76,19 @@ class Payments:
             db.execute('UPDATE reports SET order_id=? WHERE id=? AND order_id IS NULL',(order['id'],rid))
             db.execute('DELETE FROM order_reservations WHERE report_id=?',(rid,))
         return self.get(rid,owner)['order_id']
+    def recover(self,rid,owner):
+        row=self.get(rid,owner)
+        if row['payment_id']: return True
+        if not self.enabled or not row['order_id']: return False
+        response=self.api('GET','orders/'+row['order_id']+'/payments')
+        if not isinstance(response,dict) or not isinstance(response.get('items'),list):
+            raise PaymentError('Payment status unavailable.')
+        for item in response['items']:
+            if not isinstance(item,dict): continue
+            if item.get('status')=='captured' and item.get('order_id')==row['order_id']:
+                return self.reconcile(row['order_id'],item.get('id'))
+        return False
+
     def reconcile(self, order_id, payment_id):
         if not isinstance(order_id,str) or not isinstance(payment_id,str) or not payment_id.startswith('pay_') or not payment_id.isascii() or not payment_id[4:].isalnum():
             raise PaymentError('Invalid payment details.')

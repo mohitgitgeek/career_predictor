@@ -51,7 +51,7 @@ def create_app(config=None):
         if not hmac.compare_digest(csrf().encode(),token.encode()): abort(403)
     @app.before_request
     def beta_access():
-        if not app.config['CLOUD_MODE'] or request.endpoint in ('health','static'):
+        if not app.config['CLOUD_MODE'] or request.endpoint in ('health','static','razorpay_webhook'):
             return
         auth=request.authorization
         if auth and auth.type=='basic' and hmac.compare_digest((auth.password or '').encode(),app.config['BETA_ACCESS_TOKEN'].encode()):
@@ -60,7 +60,7 @@ def create_app(config=None):
 
     @app.before_request
     def validate_account_session():
-        if request.endpoint in ('static','health'): return
+        if request.endpoint in ('static','health','razorpay_webhook'): return
         if session.get('account') and not accounts.session_valid(session.get('auth_token'),session['account']):
             session.clear()
 
@@ -197,13 +197,24 @@ def create_app(config=None):
         result=json.loads(row['result']); premium=bool(row['payment_id'])
         if not premium:
             for field in ('skill_gaps','company_readiness','action_plan','alternative_companies'): result.pop(field,None)
-        return render_template('result.html',result=result,premium=premium,checkout=payments.enabled,rid=rid,csrf=csrf())
+        return render_template('result.html',result=result,premium=premium,checkout=payments.enabled,has_order=bool(row['order_id']),rid=rid,csrf=csrf())
     @app.post('/report/<rid>/order')
     def order(rid):
         check_csrf()
         try: oid=payments.order(rid,owner())
         except PaymentError as e: return jsonify(error=str(e)),400
         return jsonify(order_id=oid,key=payments.key,amount=AMOUNT,currency=CURRENCY)
+    @app.post('/report/<rid>/recover-payment')
+    def recover_payment(rid):
+        check_csrf()
+        try:
+            row=payments.get(rid,owner())
+        except PaymentError: abort(404)
+        if row['payment_id']: return jsonify(ok=True)
+        if not accounts.allow_attempt('payment-recovery:'+rid,10,300): abort(429)
+        try: return jsonify(ok=payments.recover(rid,owner()))
+        except PaymentError as exc: return jsonify(error=str(exc)),400
+
     @app.post('/report/<rid>/verify')
     def verify(rid):
         check_csrf(); data=request.get_json(silent=True)

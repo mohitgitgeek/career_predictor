@@ -102,6 +102,7 @@
     <ul class="feature-list"><li>Personalised skill gaps</li><li>Action plan and alternative paths</li><li>Company checklist for supported companies</li></ul>
     {% if checkout %}
     <button class="btn btn-primary" id="checkout-button" type="button" data-order="{{ url_for('order',rid=rid) }}" data-verify="{{ url_for('verify',rid=rid) }}" data-csrf="{{ csrf }}">Start test checkout</button>
+    {% if has_order %}<button class="btn btn-secondary" id="recover-payment" type="button" data-recover="{{ url_for('recover_payment',rid=rid) }}">Check previous payment</button>{% endif %}
     <p id="payment-status" role="status" aria-live="polite" class="payment-status"></p>
     <noscript><p>JavaScript is required for test checkout.</p></noscript>
     <script src="{{ url_for('static',filename='checkout.js') }}" defer></script>
