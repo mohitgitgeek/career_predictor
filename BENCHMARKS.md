@@ -21,3 +21,6 @@ Previous CI returned failure without job records; root cause is unknown. New che
 
 ## Verified baseline
 CI #16 (b2c9ffe2b2eef00da6f24193ab3f63ff7a8a154f) passed application tests, local performance/coverage gates, Chromium smoke tests and dependency audit. This is not hosted performance or ML validation. A private synthetic-data staging environment may be used to gather remaining engineering evidence; public release remains blocked.
+
+## Model interpretation and product study
+See PRODUCT_VALIDATION.md. The profile index excludes unvalidated tree-leaf confidence and missing preferences. Existing stored reports retain their earlier index. Dataset audit is read-only and does not claim independent accuracy.

@@ -20,14 +20,14 @@
   <!-- ── readiness hero ──────────────────────────────────────── -->
   <div class="hero-card viability-{{ result.viability_assessment.level | lower }}">
     <div class="hero-left">
-      <div class="big-score">{{ (result.viability_assessment.score * 100) | round | int }}%</div>
-      <div class="big-label">Readiness index</div>
+      <div class="big-score">{{ (result.viability_assessment.score * 100) | round | int }}/100</div>
+      <div class="big-label">Illustrative profile index</div>
     </div>
     <div class="hero-right">
       <div class="viability-badge badge-{{ result.viability_assessment.level | lower }}">
-        {{ result.viability_assessment.level }} readiness
+        Areas to explore
       </div>
-      <p class="hero-explanation">This is an illustrative summary of your self-reported skills, education and preferences. It is not a hiring eligibility decision.</p>
+      <p class="hero-explanation">This is a rule-based summary of your self-reported skills and education. It is not a hiring eligibility decision or a measure of your potential. {% if result.profile_index_version == 2 %}Model confidence and unspecified preferences are excluded from this index.{% else %}This saved report uses an earlier scoring method.{% endif %}</p>
       <p class="hero-domain">Domain assessed: <strong>{{ result.effective_domain | title }}</strong></p>
     </div>
   </div>
@@ -75,7 +75,7 @@
         'leadership':       ('🌟', 'Leadership'),
       } %}
 
-      {% for key, (icon, label) in factor_labels.items() %}
+      {% for key, (icon, label) in factor_labels.items() if key not in result.get('excluded_factors', []) %}
         {% set val = fd[key] %}
         {% set pct = (val * 100) | round | int %}
         {% set tier = 'good' if pct >= 70 else ('mid' if pct >= 40 else 'low') %}
@@ -131,7 +131,7 @@
   {% if premium and result.company_readiness %}
   {% set cr = result.company_readiness %}
   <section class="result-section">
-    <h2 class="section-title">🏢 {{ cr.company }} — Readiness Checklist</h2><p class="section-sub">Illustrative criteria only; verify current requirements with the employer.</p>
+    <h2 class="section-title">🏢 {{ cr.company }} — Readiness Checklist</h2><p class="section-sub">Unverified example criteria, not employer screening rules. Check the official job listing before acting.</p>
     <div class="company-header">
       <div class="company-score-ring">
         <svg viewBox="0 0 120 120" class="ring-svg">
@@ -187,7 +187,7 @@
   {% if premium and result.alternative_companies %}
   <section class="result-section">
     <h2 class="section-title">🔀 Alternative Company Paths</h2>
-    <p class="section-sub">Based on your current profile, these routes may be more immediately accessible:</p>
+    <p class="section-sub">These are examples to research, not verified vacancies or hiring predictions:</p>
     <ul class="alt-list">
       {% for co in result.alternative_companies %}
       <li>{{ co }}</li>
