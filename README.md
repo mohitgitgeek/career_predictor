@@ -37,3 +37,6 @@ See [BENCHMARKS.md](BENCHMARKS.md) for the rule-of-three acceptance gates. Do no
 
 ### Report maintenance
 Expired unpaid reports without outstanding orders are pruned at startup. For long-running local instances, schedule `python -m flask --app app prune-reports` daily. Outstanding orders and paid reports are preserved for reconciliation. SQLite remains a local-development store, not a multi-instance production database.
+
+## Cloud beta preparation
+PostgreSQL is selected when DATABASE_URL is configured; local SQLite remains the default. Existing SQLite records are not automatically migrated. Use a new disposable PostgreSQL database for CI tests (TEST_DATABASE_URL). The account prototype supports username/password registration, guest report transfer on registration, login and saved reports across devices. It does not yet provide password recovery, email verification, server-side session revocation, or distributed authentication rate limiting; do not expose registration publicly before these controls are implemented and tested. Render blueprint is a preparation artifact only: configure a managed PostgreSQL connection privately, review hosting costs, and deploy manually after release gates pass. Real payments remain disabled. No hosting account or database has been provisioned.

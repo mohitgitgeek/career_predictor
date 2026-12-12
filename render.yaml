@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: career-predictor-beta
+    runtime: python
+    buildCommand: "pip install --only-binary=:all: -r requirements.txt"
+    startCommand: gunicorn --workers 2 --threads 4 --timeout 30 --bind 0.0.0.0:$PORT app:app
+    healthCheckPath: /healthz
+    autoDeploy: false
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: SECRET_KEY
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: CLOUD_MODE
+        value: "1"
+      - key: DATABASE_URL
+        sync: false

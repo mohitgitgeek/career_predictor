@@ -1,7 +1,6 @@
 """Razorpay test-mode checkout. Credentials and pricing stay server-side."""
 import hashlib, hmac, json, sqlite3, secrets, time
-from threading import Lock
-from contextlib import contextmanager
+from storage import Store, DuplicateRecord
 import requests
 
 AMOUNT = 9900
@@ -12,13 +11,15 @@ class PaymentError(Exception):
     pass
 
 class Payments:
-    def __init__(self, path, key='', secret=''):
+    def __init__(self, path, key='', secret='', database_url=None):
         self.path, self.key, self.secret = path, key, secret
-        self._write_lock = Lock()
+        self.store = Store(path, database_url)
+        self._write_lock = self.store.write_lock
         if key and not key.startswith('rzp_test_'):
             raise ValueError('Only Razorpay test keys are supported.')
         with self.db() as db:
-            db.execute('PRAGMA journal_mode=WAL')
+            if not database_url:
+                db.execute('PRAGMA journal_mode=WAL')
             db.execute('CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, owner TEXT NOT NULL, result TEXT NOT NULL, created INTEGER NOT NULL, order_id TEXT UNIQUE, payment_id TEXT UNIQUE)')
             db.execute('CREATE INDEX IF NOT EXISTS report_expiry ON reports(created) WHERE payment_id IS NULL AND order_id IS NULL')
         self.prune_expired()
@@ -29,13 +30,8 @@ class Payments:
     @property
     def enabled(self):
         return bool(self.key and self.secret)
-    @contextmanager
     def db(self):
-        db = sqlite3.connect(self.path, timeout=10)
-        db.row_factory = sqlite3.Row
-        try:
-            with db: yield db
-        finally: db.close()
+        return self.store.connect()
     def save(self, owner, result):
         rid = secrets.token_urlsafe(24)
         payload = json.dumps(result)
@@ -81,5 +77,5 @@ class Payments:
         try:
             with self._write_lock, self.db() as db:
                 db.execute('UPDATE reports SET payment_id=? WHERE id=? AND payment_id IS NULL',(payment_id,rid))
-        except sqlite3.IntegrityError as exc: raise PaymentError('Payment already used.') from exc
+        except DuplicateRecord as exc: raise PaymentError('Payment already used.') from exc
         if self.get(rid,owner)['payment_id'] != payment_id: raise PaymentError('Report already unlocked.')

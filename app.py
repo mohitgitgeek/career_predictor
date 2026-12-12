@@ -5,12 +5,17 @@ from flask import Flask, render_template, request, session, redirect, url_for, a
 from model import CareerPredictor
 from validators import validate_form
 from payments import Payments, PaymentError, AMOUNT, CURRENCY
+from accounts import Accounts, AccountError
+from datetime import timedelta
 
 def create_app(config=None):
     load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
     app = Flask(__name__, instance_relative_config=True)
     app.config.update(SECRET_KEY=os.environ.get('SECRET_KEY'), MAX_CONTENT_LENGTH=16384, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_SECURE=os.environ.get('COOKIE_SECURE')=='1', PAYMENT_DB=os.environ.get('PAYMENT_DB') or os.path.join(app.instance_path,'payments.sqlite3'), RAZORPAY_KEY_ID=os.environ.get('RAZORPAY_KEY_ID',''), RAZORPAY_KEY_SECRET=os.environ.get('RAZORPAY_KEY_SECRET',''))
+    app.config.update(DATABASE_URL=os.environ.get('DATABASE_URL'), CLOUD_MODE=os.environ.get('CLOUD_MODE')=='1', PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
     if config: app.config.update(config)
+    if app.config['CLOUD_MODE'] and (not app.config['DATABASE_URL'] or not app.config['SESSION_COOKIE_SECURE']):
+        raise ValueError('Cloud mode requires PostgreSQL and secure cookies.')
     key, secret = app.config['RAZORPAY_KEY_ID'], app.config['RAZORPAY_KEY_SECRET']
     if bool(key) != bool(secret):
         raise ValueError('Configure both Razorpay credentials or neither.')
@@ -20,7 +25,8 @@ def create_app(config=None):
     if not app.config['SECRET_KEY']:
         app.config['SECRET_KEY'] = secrets.token_hex(32)
     os.makedirs(os.path.dirname(os.path.abspath(app.config['PAYMENT_DB'])),exist_ok=True)
-    payments = Payments(app.config['PAYMENT_DB'],key,secret)
+    payments = Payments(app.config['PAYMENT_DB'],key,secret,app.config['DATABASE_URL'])
+    accounts = Accounts(payments.store)
     predictor = CareerPredictor()
     def owner():
         if 'owner' not in session: session['owner']=secrets.token_urlsafe(24)
@@ -38,6 +44,34 @@ def create_app(config=None):
         response.headers['Referrer-Policy']='same-origin'
         if request.endpoint != 'static': response.headers['Cache-Control']='no-store'
         return response
+    @app.route('/account/<mode>', methods=['GET','POST'])
+    def account(mode):
+        if mode not in ('register','login'): abort(404)
+        if session.get('account'): return redirect(url_for('dashboard'))
+        error=None
+        if request.method=='POST':
+            check_csrf()
+            try:
+                username=request.form.get('username','')
+                password=request.form.get('password','')
+                uid=accounts.register(username,password,session.get('owner')) if mode=='register' else accounts.authenticate(username,password)
+                session.clear()
+                session['account']=uid
+                session['owner']=uid
+                session.permanent=True
+                return redirect(url_for('dashboard'),code=303)
+            except AccountError as exc:
+                error=str(exc)
+        return render_template('account.html',mode=mode,error=error,csrf=csrf()),400 if error else 200
+    @app.get('/dashboard')
+    def dashboard():
+        if not session.get('account'): return redirect(url_for('account',mode='login'))
+        return render_template('dashboard.html',reports=accounts.reports(owner()),csrf=csrf())
+    @app.post('/logout')
+    def logout():
+        check_csrf()
+        session.clear()
+        return redirect(url_for('index'),code=303)
     @app.get('/healthz')
     def health():
         try:
@@ -79,7 +113,7 @@ def create_app(config=None):
         except PaymentError as e: return jsonify(error=str(e)),400
         return jsonify(ok=True)
     # Compile templates at startup, not in competing first-request threads.
-    for template in ('index.html', 'result.html'):
+    for template in ('index.html', 'result.html', 'account.html', 'dashboard.html'):
         app.jinja_env.get_template(template)
     @app.cli.command('prune-reports')
     def prune_reports():

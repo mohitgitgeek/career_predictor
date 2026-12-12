@@ -13,6 +13,7 @@
   <header class="site-header">
     <div class="logo">🎯 CareerPredictor</div>
     <p class="tagline">Explore career directions with a structured, five-step self-assessment</p>
+      <nav aria-label="Account">{% if session.get('account') %}<a href="{{ url_for('dashboard') }}">My saved reports</a>{% else %}<a href="{{ url_for('account',mode='login') }}">Sign in</a> · <a href="{{ url_for('account',mode='register') }}">Create account</a>{% endif %}</nav>
   </header>
 
   {% if error %}
