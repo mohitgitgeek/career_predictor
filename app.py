@@ -16,7 +16,10 @@ def create_app(config=None):
     app.config.update(DATABASE_URL=os.environ.get('DATABASE_URL'), CLOUD_MODE=os.environ.get('CLOUD_MODE')=='1', PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
     app.config['RAZORPAY_WEBHOOK_SECRET']=os.environ.get('RAZORPAY_WEBHOOK_SECRET','')
     app.config['TRUSTED_PROXY_HOPS']=int(os.environ.get('TRUSTED_PROXY_HOPS','0'))
+    app.config['BETA_ACCESS_TOKEN']=os.environ.get('BETA_ACCESS_TOKEN','')
     if config: app.config.update(config)
+    if app.config['CLOUD_MODE'] and len(app.config['BETA_ACCESS_TOKEN'])<32:
+        raise ValueError('Cloud beta requires a private access token of at least 32 characters.')
     hops=app.config['TRUSTED_PROXY_HOPS']
     if not isinstance(hops,int) or not 0<=hops<=3:
         raise ValueError('TRUSTED_PROXY_HOPS must be 0–3.')
@@ -46,6 +49,15 @@ def create_app(config=None):
     def check_csrf():
         token=request.headers.get('X-CSRF-Token') or request.form.get('csrf','')
         if not hmac.compare_digest(csrf().encode(),token.encode()): abort(403)
+    @app.before_request
+    def beta_access():
+        if not app.config['CLOUD_MODE'] or request.endpoint in ('health','static'):
+            return
+        auth=request.authorization
+        if auth and auth.type=='basic' and hmac.compare_digest((auth.password or '').encode(),app.config['BETA_ACCESS_TOKEN'].encode()):
+            return
+        return 'Private beta. Ask the operator for access.',401,{'WWW-Authenticate':'Basic realm="Career Predictor beta", charset="UTF-8"'}
+
     @app.before_request
     def validate_account_session():
         if request.endpoint in ('static','health'): return

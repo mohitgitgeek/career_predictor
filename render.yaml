@@ -17,5 +17,7 @@ services:
         value: "1"
       - key: TRUSTED_PROXY_HOPS
         value: "0"
+      - key: BETA_ACCESS_TOKEN
+        generateValue: true
       - key: DATABASE_URL
         sync: false

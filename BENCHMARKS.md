@@ -18,3 +18,6 @@ Targets: zero failures or skipped required tests, model p95 <10ms over 500 calls
 - No production merge, live payments or deployment until gates are evidenced.
 
 Previous CI returned failure without job records; root cause is unknown. New checks require actual execution. No performance or comprehension result is claimed by this document.
+
+## Verified baseline
+CI #16 (b2c9ffe2b2eef00da6f24193ab3f63ff7a8a154f) passed application tests, local performance/coverage gates, Chromium smoke tests and dependency audit. This is not hosted performance or ML validation. A private synthetic-data staging environment may be used to gather remaining engineering evidence; public release remains blocked.
