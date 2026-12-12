@@ -11,7 +11,8 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-      - run: python -m pip install --only-binary=:all: -r requirements.txt pytest==8.4.2 pytest-cov==6.2.1
+      - run: |
+          python -m pip install --only-binary=:all: -r requirements.txt pytest==8.4.2 pytest-cov==6.2.1
       - run: python -c "import flask, dotenv"
       - run: python -m pytest -q -s --cov=validators --cov=payments --cov-report=term-missing --cov-fail-under=90
       - run: node --check static/assessment.js && node --check static/checkout.js && node --check static/report.js
