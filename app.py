@@ -7,6 +7,7 @@ from validators import validate_form
 from payments import Payments, PaymentError, AMOUNT, CURRENCY
 from accounts import Accounts, AccountError
 from datetime import timedelta
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 def create_app(config=None):
     load_dotenv(Path(__file__).resolve().parent / ".env", override=False)
@@ -14,7 +15,13 @@ def create_app(config=None):
     app.config.update(SECRET_KEY=os.environ.get('SECRET_KEY'), MAX_CONTENT_LENGTH=16384, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_SECURE=os.environ.get('COOKIE_SECURE')=='1', PAYMENT_DB=os.environ.get('PAYMENT_DB') or os.path.join(app.instance_path,'payments.sqlite3'), RAZORPAY_KEY_ID=os.environ.get('RAZORPAY_KEY_ID',''), RAZORPAY_KEY_SECRET=os.environ.get('RAZORPAY_KEY_SECRET',''))
     app.config.update(DATABASE_URL=os.environ.get('DATABASE_URL'), CLOUD_MODE=os.environ.get('CLOUD_MODE')=='1', PERMANENT_SESSION_LIFETIME=timedelta(hours=8))
     app.config['RAZORPAY_WEBHOOK_SECRET']=os.environ.get('RAZORPAY_WEBHOOK_SECRET','')
+    app.config['TRUSTED_PROXY_HOPS']=int(os.environ.get('TRUSTED_PROXY_HOPS','0'))
     if config: app.config.update(config)
+    hops=app.config['TRUSTED_PROXY_HOPS']
+    if not isinstance(hops,int) or not 0<=hops<=3:
+        raise ValueError('TRUSTED_PROXY_HOPS must be 0–3.')
+    if hops:
+        app.wsgi_app=ProxyFix(app.wsgi_app,x_for=hops,x_proto=hops)
     if app.config['CLOUD_MODE'] and (not app.config['DATABASE_URL'] or not app.config['SESSION_COOKIE_SECURE']):
         raise ValueError('Cloud mode requires PostgreSQL and secure cookies.')
     key, secret = app.config['RAZORPAY_KEY_ID'], app.config['RAZORPAY_KEY_SECRET']
@@ -29,6 +36,7 @@ def create_app(config=None):
     payments = Payments(app.config['PAYMENT_DB'],key,secret,app.config['DATABASE_URL'])
     accounts = Accounts(payments.store)
     predictor = CareerPredictor()
+    app.extensions['career_payments']=payments
     def owner():
         if 'owner' not in session: session['owner']=secrets.token_urlsafe(24)
         return session['owner']
@@ -49,6 +57,9 @@ def create_app(config=None):
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['X-Frame-Options']='DENY'
         response.headers['Referrer-Policy']='same-origin'
+        response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=()'
+        if app.config['SESSION_COOKIE_SECURE'] and request.is_secure:
+            response.headers['Strict-Transport-Security']='max-age=31536000'
         if request.endpoint != 'static': response.headers['Cache-Control']='no-store'
         return response
     @app.route('/account/<mode>', methods=['GET','POST'])

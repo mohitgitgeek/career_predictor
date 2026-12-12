@@ -22,11 +22,12 @@ class Payments:
                 db.execute('PRAGMA journal_mode=WAL')
             db.execute('CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, owner TEXT NOT NULL, result TEXT NOT NULL, created INTEGER NOT NULL, order_id TEXT UNIQUE, payment_id TEXT UNIQUE)')
             db.execute('CREATE INDEX IF NOT EXISTS report_expiry ON reports(created) WHERE payment_id IS NULL AND order_id IS NULL')
+            db.execute('CREATE TABLE IF NOT EXISTS order_reservations (report_id TEXT PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE, created BIGINT NOT NULL)')
         self.prune_expired()
     def prune_expired(self):
         # Maintenance, not part of the latency-sensitive insert transaction.
         with self._write_lock, self.db() as db:
-            db.execute('DELETE FROM reports WHERE created < ? AND payment_id IS NULL AND order_id IS NULL', (int(time.time())-TTL,))
+            db.execute('DELETE FROM reports WHERE created < ? AND payment_id IS NULL AND order_id IS NULL AND NOT EXISTS (SELECT 1 FROM order_reservations WHERE report_id=reports.id)', (int(time.time())-TTL,))
     @property
     def enabled(self):
         return bool(self.key and self.secret)
@@ -57,11 +58,23 @@ class Payments:
         row = self.get(rid,owner)
         if row['payment_id']: raise PaymentError('Report already unlocked.')
         if row['order_id']: return row['order_id']
+        if not self.enabled: raise PaymentError('Checkout is not configured.')
+        # Claim the report before calling the external provider. No database
+        # transaction is held during network I/O. An ambiguous provider failure
+        # leaves the reservation in place for manual reconciliation.
+        with self._write_lock, self.db() as db:
+            current=db.execute('UPDATE reports SET owner=owner WHERE id=? AND owner=? RETURNING order_id,payment_id',(rid,owner)).fetchone()
+            if not current: raise PaymentError('Report unavailable.')
+            if current['payment_id']: raise PaymentError('Report already unlocked.')
+            if current['order_id']: return current['order_id']
+            claimed=db.execute('INSERT INTO order_reservations(report_id,created) VALUES(?,?) ON CONFLICT(report_id) DO NOTHING RETURNING report_id',(rid,int(time.time()))).fetchone()
+            if not claimed: raise PaymentError('Checkout is being prepared or needs reconciliation. Do not start another payment.')
         order = self.api('POST','orders',json={'amount':AMOUNT,'currency':CURRENCY,'receipt':rid})
         if not isinstance(order.get('id'),str) or order.get('amount') != AMOUNT or order.get('currency') != CURRENCY:
             raise PaymentError('Invalid provider order.')
         with self._write_lock, self.db() as db:
             db.execute('UPDATE reports SET order_id=? WHERE id=? AND order_id IS NULL',(order['id'],rid))
+            db.execute('DELETE FROM order_reservations WHERE report_id=?',(rid,))
         return self.get(rid,owner)['order_id']
     def reconcile(self, order_id, payment_id):
         if not isinstance(order_id,str) or not isinstance(payment_id,str) or not payment_id.startswith('pay_') or not payment_id.isascii() or not payment_id[4:].isalnum():

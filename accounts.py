@@ -119,7 +119,9 @@ class Accounts:
         with self.store.write_lock, self.store.connect() as db:
             if db.execute('UPDATE accounts SET password_hash=password_hash WHERE id=? AND password_hash=?',(owner,row['password_hash'])).rowcount!=1:
                 raise AccountError('Please sign in again.')
-            if db.execute('SELECT id FROM reports WHERE owner=? AND order_id IS NOT NULL AND payment_id IS NULL',(owner,)).fetchone():
+            # Lock owned report rows before checking pending payment state.
+            db.execute('UPDATE reports SET owner=owner WHERE owner=?',(owner,))
+            if db.execute('SELECT id FROM reports WHERE owner=? AND ((order_id IS NOT NULL AND payment_id IS NULL) OR EXISTS (SELECT 1 FROM order_reservations WHERE report_id=reports.id))',(owner,)).fetchone():
                 raise AccountError('An outstanding test payment must be reconciled before deletion.')
             db.execute('DELETE FROM reports WHERE owner=?',(owner,))
             db.execute('DELETE FROM recovery_codes WHERE owner=?',(owner,))
