@@ -504,7 +504,8 @@ class CareerPredictor:
         # 1. ML prediction
         features_scaled = self.scaler.transform([features])
         proba = self.model.predict_proba(features_scaled)[0]
-        top_idx = np.argsort(proba)[-5:][::-1]
+        top_idx = np.argsort(-proba, kind="stable")[:5]
+        top_idx = top_idx[proba[top_idx] > 0]
         careers = self.model.classes_[top_idx]
         probabilities = proba[top_idx]
 
@@ -551,8 +552,13 @@ class CareerPredictor:
             'leadership':        self._leadership_score(leadership_level),
         }
 
-        # 5. Weighted viability score
-        viability_score = sum(factors[k] * weights.get(k, 0) for k in factors)
+        # Heuristic profile index: exclude unvalidated model confidence and absent preferences.
+        excluded = {'model_confidence'}
+        if not favorite_domain: excluded.add('domain_match')
+        if not target_company or target_company.lower() not in self.company_domain_mapping: excluded.add('company_match')
+        active = {k: weights.get(k,0) for k in factors if k not in excluded}
+        total = sum(active.values())
+        viability_score = min(1.0,max(0.0,sum(factors[k]*w for k,w in active.items())/total)) if total else 0.0
 
         if viability_score >= 0.70:
             viability_level = "High"
@@ -607,4 +613,6 @@ class CareerPredictor:
             'company_readiness':   company_readiness,
             'alternative_companies': alternative_companies,
             'effective_domain':    effective_domain,
+            'profile_index_version': 2,
+            'excluded_factors': sorted(excluded),
         }

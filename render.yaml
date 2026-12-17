@@ -1,0 +1,45 @@
+services:
+  - type: web
+    name: career-predictor-beta
+    runtime: python
+    plan: free
+    region: singapore
+    branch: security/payment-hardening
+    buildCommand: "python -m pip install --only-binary=:all: -r requirements.txt"
+    startCommand: gunicorn --workers 1 --threads 4 --timeout 30 --bind 0.0.0.0:$PORT app:app
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: SECRET_KEY
+        generateValue: true
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: CLOUD_MODE
+        value: "1"
+      - key: TRUSTED_PROXY_HOPS
+        value: "0"
+      - key: BETA_ACCESS_TOKEN
+        generateValue: true
+      - key: RAZORPAY_KEY_ID
+        value: ""
+      - key: RAZORPAY_KEY_SECRET
+        value: ""
+      - key: RAZORPAY_WEBHOOK_SECRET
+        value: ""
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: career-predictor-beta-db
+          property: connectionString
+
+databases:
+  - name: career-predictor-beta-db
+    plan: free
+    region: singapore
+    postgresMajorVersion: "16"
+    ipAllowList: []

@@ -1,0 +1,59 @@
+name: CI
+"on": [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: career_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://test:test@localhost:5432/career_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: |
+          python -m pip install --only-binary=:all: -r requirements.txt pytest==8.4.2 pytest-cov==6.2.1
+      - run: python -c "import flask, dotenv"
+      - run: python -m pytest -q -s --cov=validators --cov=payments --cov-report=term-missing --cov-fail-under=90
+      - run: node --check static/assessment.js && node --check static/checkout.js && node --check static/report.js
+      - run: |
+          test ! -e docs/model_data.json
+          test ! -e docs/predictor.js
+          test -z "$(git ls-files | grep -E '(^|/)(\.env($|\.)|\.envrc$|secrets/)|\.(pem|key|sqlite3?|db)(-|$)' | grep -vE '(^|/)\.env\.example$' || true)"
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --only-binary=:all: -r requirements.txt playwright==1.51.0
+      - name: Install Chromium and OS dependencies
+        run: python -m playwright install --with-deps chromium
+      - run: PYTHONPATH=. python tests/browser_smoke.py
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pip-audit==2.9.0
+      - run: python -m pip_audit -r requirements.txt
