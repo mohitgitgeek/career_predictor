@@ -1,5 +1,5 @@
 """Razorpay test-mode checkout. Credentials and pricing stay server-side."""
-import hashlib, hmac, json, sqlite3, secrets, time
+import hashlib, hmac, json, logging, sqlite3, secrets, time
 from storage import Store, DuplicateRecord
 import requests
 
@@ -48,11 +48,40 @@ class Payments:
         return dict(row)
     def api(self, method, path, **kwargs):
         if not self.enabled: raise PaymentError('Checkout is not configured.')
+        operation = 'create_order' if method=='POST' and path=='orders' else 'lookup_payment'
         try:
             r = requests.request(method, 'https://api.razorpay.com/v1/'+path, auth=(self.key,self.secret), timeout=(3,10), **kwargs)
             r.raise_for_status()
             return r.json()
+        except requests.HTTPError as exc:
+            # Record only fixed categories and the HTTP status. Provider error
+            # text may contain credentials or customer data; never log it.
+            response = exc.response
+            status = response.status_code if response is not None else 0
+            details = ''
+            if response is not None:
+                try:
+                    payload = response.json()
+                    error = payload.get('error') if isinstance(payload,dict) else None
+                    if isinstance(error,dict):
+                        details = ' '.join(str(error.get(field,'')) for field in ('code','reason','description')).casefold()
+                except ValueError:
+                    pass
+            if ('ip address' in details or 'ip_address' in details or 'whitelist' in details or 'allowlist' in details):
+                category = 'ip_access_restriction'
+            elif status in (401,403) or 'authentication' in details or 'invalid api key' in details or 'invalid key' in details:
+                category = 'authentication_or_access'
+            elif status == 429:
+                category = 'rate_limit'
+            elif status >= 500:
+                category = 'provider_server_error'
+            else:
+                category = 'provider_rejection'
+            logging.getLogger(__name__).warning('Razorpay API failure: operation=%s status=%d category=%s', operation, status, category)
+            raise PaymentError('Payment provider unavailable.') from exc
         except (requests.RequestException, ValueError) as exc:
+            category = 'timeout' if isinstance(exc,requests.Timeout) else 'transport_or_invalid_response'
+            logging.getLogger(__name__).warning('Razorpay API failure: operation=%s category=%s', operation, category)
             raise PaymentError('Payment provider unavailable.') from exc
     def order(self, rid, owner):
         row = self.get(rid,owner)
